@@ -7,6 +7,21 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="robots" content="noindex,nofollow">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://*.firebaseio.com https://*.firebasedatabase.app; style-src 'unsafe-inline'; img-src data: https://*.googleusercontent.com https://*.googleapis.com https://*.gstatic.com https://*.firebaseio.com https://*.firebasedatabase.app; frame-src https://*.firebaseapp.com https://apis.google.com https://accounts.google.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app https://*.firebaseapp.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<script>// Remove Google's fragment before any external scripts run. Only consume it once.
+const takeGoogleReturn=(()=>{
+ let pending=null;
+ if(location.hash){
+  const result=new URLSearchParams(location.hash.slice(1));
+  if(result.has('id_token')||result.has('error')||result.has('access_token')){
+   try{
+    history.replaceState(null,'',location.pathname+location.search);
+    pending=result;
+   }catch{location.replace(location.pathname+location.search)}
+  }
+ }
+ return ()=>{const result=pending;pending=null;return result};
+})();
+</script>
 <title>拾光 · 我的小成就</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23e9f6ed'/%3E%3Ccircle cx='26' cy='13' r='6' fill='%23ffad45'/%3E%3Cpath d='M3 31 16 10 29 31Z' fill='%231d7e68'/%3E%3Cpath d='M16 31 28 18 37 31Z' fill='%230d5349'/%3E%3C/svg%3E">
 <style>*{box-sizing:border-box}
@@ -177,9 +192,13 @@ header:before{content:"";position:absolute;inset:0;background:radial-gradient(el
 .gate h2{font-size:1.3rem;margin:0}
 .gate p{color:var(--sub);font-size:.97rem;margin:5px 0 0;line-height:1.7}
 .lockMark{display:grid;place-items:center;background:#e6f4ec;width:53px;height:53px;font-size:1.36rem;color:var(--teal);flex:none;border-radius:50%}
-#login{flex:none;margin-left:auto}
+.loginActions{flex:none;margin-left:auto;display:grid;justify-items:center;gap:3px}
+.loginActions:has(>button:first-child[hidden]){display:none}
+#login{min-height:46px;padding:0 23px}
+#loginAlt{min-height:40px;font-size:.88rem;color:var(--teal);padding:0 12px;border-radius:8px}
+#loginAlt:hover{text-decoration:underline;text-underline-offset:4px}
 #logout{font-size:.94rem;width:100%;margin-top:14px}
-@media(max-width:760px){.gate{flex-direction:column;text-align:center;padding:36px 18px;gap:16px}#login{margin:4px auto}#subtitle{font-size:.88rem;max-width:240px;margin-top:13px}}
+@media(max-width:760px){.gate{flex-direction:column;text-align:center;padding:36px 18px;gap:16px}.loginActions{margin:4px auto 0}#loginAlt{min-height:44px}#subtitle{font-size:.88rem;max-width:240px;margin-top:13px}}
 
 </style>
 </head>
@@ -204,7 +223,10 @@ header:before{content:"";position:absolute;inset:0;background:radial-gradient(el
  <section class="composer gate" id="gate" aria-label="私人登录">
  <div class="lockMark"><i data-icon="lock"></i></div>
  <div class="gateIntro"><h2>私人成就簿</h2><p id="gateMessage" role="status">正在连接云端…</p></div>
- <button id="login" class="primary" hidden>使用 Google 登录</button>
+ <div class="loginActions">
+  <button id="login" class="primary" hidden>使用 Google 登录</button>
+  <button id="loginAlt" hidden>在当前页面登录</button>
+ </div>
  </section>
  <noscript>请在浏览器中启用 JavaScript 以使用云端成就簿。</noscript>
 <div id="journal" hidden>
@@ -316,10 +338,11 @@ header:before{content:"";position:absolute;inset:0;background:radial-gradient(el
  }
  let auth,dbRef,session=0,writing=false,authorized=false;
  const $login=$('login'),$gate=$('gate'),$msg=$('gateMessage'),$panel=$('journal'),$status=$('cloudState');
- function locked(label,action='使用 Google 登录'){
+ function locked(label,action=signInLabel){
   authorized=false;blocked=true;
   $panel.hidden=true;$gate.hidden=false;$msg.textContent=label;
   $login.hidden=!action;$login.disabled=false;$login.textContent=action;
+  $alt.hidden=action!==signInLabel;$alt.disabled=false;
   $('storage').hidden=true;$('stats').hidden=true;$('subtitle').hidden=false;
   if($('dataPanel').open)$('dataPanel').close();
   if($('question').open)$('question').close();
@@ -375,7 +398,7 @@ header:before{content:"";position:absolute;inset:0;background:radial-gradient(el
   const tag=++session;
   if(dbRef){dbRef.off();dbRef=null}
   setBusy(false);
-  if(!user){locked('登录后，在手机和电脑上查看同一份时间轴。');return}
+  if(!user){locked(loginNotice||'登录后，在手机和电脑上查看同一份时间轴。');loginNotice='';return}
   locked('正在读取你的成就…','');
   dbRef=firebase.database().ref('journal');
   const timer=setTimeout(()=>{if(tag===session&&!authorized)locked('连接云端超时，请检查网络后重试。','刷新重试')},14000);
@@ -389,6 +412,102 @@ header:before{content:"";position:absolute;inset:0;background:radial-gradient(el
    locked(denied?'此账号无权访问，请使用成就簿主人的 Google 账号。':'暂时无法读取记录，请稍后再试。',denied?'切换 Google 账号':'刷新重试');
   });
  }
+ // Keep the same Google client and Firebase project. A full-page round trip
+ // avoids depending on communication between Safari and a cross-site popup.
+ const googleClient='455661401506-ctl5der2n24j476od5d91l9bn4d823ql.apps.googleusercontent.com';
+ const googleReturn='https://daveyzh.github.io/shiguang/?v=2';
+ const attemptKey='shiguang:signin:v2';
+ const directFirst=/iPhone|iPod|iPad|Android|Mobile/i.test(navigator.userAgent)
+  ||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+  ||new URLSearchParams(location.search).get('v')==='2';
+ const $alt=$('loginAlt');
+ const signInLabel='使用 Google 登录';
+ $alt.textContent=directFirst?'改用弹窗登录':'在当前页面登录';
+ const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ const randomValue=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
+ async function digest(value){
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))));
+ }
+ function forgetAttempt(){try{sessionStorage.removeItem(attemptKey)}catch{}}
+ async function goToGoogle(){
+  const state=randomValue(),rawNonce=randomValue(),nonce=await digest(rawNonce);
+  const dest=new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  dest.search=new URLSearchParams({
+   client_id:googleClient,redirect_uri:googleReturn,response_type:'id_token',
+   scope:'openid email',prompt:'select_account',state,nonce
+  }).toString();
+  const saved=JSON.stringify({state,rawNonce,created:Date.now()});
+  sessionStorage.setItem(attemptKey,saved);
+  if(sessionStorage.getItem(attemptKey)!==saved)throw Error();
+  location.assign(dest.href);
+ }
+ async function finishGoogle(result){
+  const saved=sessionStorage.getItem(attemptKey);
+  sessionStorage.removeItem(attemptKey);
+  const request=JSON.parse(saved);
+  if(!request||!request.state||result.getAll('state').length!==1||request.state!==result.get('state')
+   ||!Number.isFinite(request.created)||Date.now()<request.created||Date.now()-request.created>10*60*1000
+   ||!/^[a-f0-9]{64}$/.test(request.rawNonce))throw Error();
+  if(result.has('error'))return result.get('error')==='access_denied'?'登录已取消，可以重新选择账号。':'Google 未完成授权，请重新登录。';
+  const idToken=result.get('id_token');
+  if(result.getAll('id_token').length!==1||!idToken||idToken.length>16384||idToken.split('.').length!==3)throw Error();
+  const payload=idToken.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+  const claims=JSON.parse(atob(payload.padEnd(Math.ceil(payload.length/4)*4,'=')));
+  if(!['accounts.google.com','https://accounts.google.com'].includes(claims.iss)
+   ||claims.aud!==googleClient||!claims.sub||!Number.isFinite(claims.exp)||claims.exp*1000<=Date.now()
+   ||claims.nonce!==await digest(request.rawNonce))throw Error();
+  // Decoding is only a pre-check. Firebase verifies the signed token,
+  // and the existing database rules alone grant access to the journal.
+  const provider=new firebase.auth.OAuthProvider('google.com');
+  await auth.signInWithCredential(provider.credential({idToken,rawNonce:request.rawNonce}));
+  return '';
+ }
+ function signInError(e,otherwise){
+  const labels={
+   'auth/popup-blocked':'浏览器拦截了弹窗，请试试在当前页面登录。',
+   'auth/popup-closed-by-user':'登录窗口已关闭，可以重新登录。',
+   'auth/network-request-failed':'网络连接失败，请检查网络后重试。',
+   'auth/unauthorized-domain':'当前域名尚未获得登录授权。',
+   'auth/invalid-credential':'Google 凭据未通过验证，请重新登录。'
+  };
+  return labels[e?.code]||otherwise;
+ }
+ let leaving=false;
+ async function signIn(direct){
+  if(!auth||$login.textContent==='刷新重试'){location.reload();return}
+  if(authorized||$login.disabled)return;
+  if(auth.currentUser){
+   try{await auth.signOut()}catch{$msg.textContent='切换账号失败，请刷新后重试。'}
+   return;
+  }
+  $login.disabled=$alt.disabled=true;
+  $msg.textContent=direct?'正在前往 Google 选择账号…':'请在弹出的窗口选择你的 Google 账号。';
+  try{
+   if(direct){
+    leaving=true;
+    await goToGoogle();
+    return;
+   }
+   const provider=new firebase.auth.GoogleAuthProvider();
+   provider.setCustomParameters?.({prompt:'select_account'});
+   await auth.signInWithPopup(provider);
+  }catch(e){
+   leaving=false;
+   if(authorized||auth.currentUser)return;
+   if(direct)forgetAttempt();
+   locked(signInError(e,direct?'无法在当前页面发起登录，请试试弹窗登录。':'登录未完成，请在当前页面重试。'));
+  }finally{
+   if(!leaving)$login.disabled=$alt.disabled=false;
+  }
+ }
+ $login.onclick=()=>signIn(directFirst);
+ $alt.onclick=()=>signIn(!directFirst);
+ window.addEventListener('pageshow',event=>{
+  if(!event.persisted||!leaving)return;
+  leaving=false;
+  if(!auth.currentUser&&!authorized)locked('已返回拾光，可以重新登录。');
+ });
+ let loginNotice='';
  async function start(){
   blocked=true;
   try{
@@ -397,23 +516,15 @@ header:before{content:"";position:absolute;inset:0;background:radial-gradient(el
    if(!response.ok)throw Error();
    const config=await response.json();
    firebase.initializeApp(config);auth=firebase.auth();
+   const result=takeGoogleReturn();
+   if(result){
+    locked('正在验证 Google 账号…','');
+    try{loginNotice=await finishGoogle(result)}
+    catch(e){loginNotice=signInError(e,'这次登录未通过验证或已过期，请重新登录。')}
+   }
    auth.onAuthStateChanged(sessionChanged,()=>locked('暂时无法验证账号，请刷新后再试。','刷新重试'));
   }catch{locked('暂时无法连接登录服务，请检查网络后刷新。','刷新重试')}
  }
- $login.onclick=async()=>{
-  if(!auth||$login.textContent==='刷新重试'){location.reload();return}
-  if(auth.currentUser){await auth.signOut();return}
-  $login.disabled=true;$msg.textContent='请在弹出的窗口选择你的 Google 账号。';
-  try{
-   const provider=new firebase.auth.GoogleAuthProvider();
-   provider.setCustomParameters?.({prompt:'select_account'});
-   await auth.signInWithPopup(provider);
-  }catch(e){
-   if(authorized)return;
-   const msg={'auth/popup-blocked':'登录窗口被浏览器拦截，请允许弹出窗口后重试。','auth/popup-closed-by-user':'登录已取消。','auth/network-request-failed':'网络连接失败，请检查网络后重试。','auth/unauthorized-domain':'当前域名尚未获得登录授权。'};
-   locked(msg[e.code]||'登录未完成，请再试一次。');
-  }finally{$login.disabled=false}
- };
  $('logout').onclick=()=>{if(writing)return;const logout=()=>auth.signOut().catch(()=>toast('退出未成功，请重试'));
   if(note.value)promptAction('退出登录？','尚未保存的内容会丢失。','退出登录',logout);else logout()};
  window.addEventListener('beforeunload',e=>{if(writing||note.value.trim()&&authorized){e.preventDefault();e.returnValue=''}});
